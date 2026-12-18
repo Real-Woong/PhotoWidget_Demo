@@ -24,6 +24,7 @@
   .chip .x { margin-left:6px; color:var(--sub); }
   .chip.off { border-color:var(--line); background:transparent; color:var(--sub); text-decoration:line-through; }
   .chip.off .x { display:none; }
+  .chip.unknown { border-style:dashed; border-color:var(--sub); background:transparent; }   /* 찾을 수 없는 단어 */
   .status { margin:12px 0 0; font-size:14px; line-height:1.5; }
   .status b { color:var(--accent); }
   .tries { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
@@ -104,17 +105,22 @@ function hasWord(item, w) {
   return [item.color, item.style, item.subject].some(t => t.toLowerCase() === w.toLowerCase());
 }
 function matchAll(words) { return ITEMS.filter(it => words.every(w => hasWord(it, w))); }
+// 어떤 배경의 태그에도 없는 단어인지 (예: "배경화면", "추천")
+function isKnown(key) { return ITEMS.some(it => hasWord(it, key)); }
 
 // ---- 상태 ----
-let words = [];   // [{raw, key, on}]
+let words = [];   // [{raw, key, on, known}]
 
 function search(text) {
   const seen = new Set();
-  words = text.split(/\s+/).filter(Boolean).map(raw => ({ raw, key:norm(raw), on:true }))
-              .filter(w => !seen.has(w.key) && seen.add(w.key));
+  // 띄어쓰기와 쉼표 둘 다 단어 구분으로 본다. "보라색, 고양이" → 보라색 / 고양이
+  words = text.split(/[\s,，、]+/).filter(Boolean).map(raw => ({ raw, key:norm(raw), on:true }))
+              .filter(w => !seen.has(w.key) && seen.add(w.key))
+              .map(w => ({ ...w, known:isKnown(w.key) }));
   render();
 }
 function toggle(i) { words[i].on = !words[i].on; render(); }
+function dropUnknown() { words.forEach(w => { if (!w.known) w.on = false; }); render(); }
 
 // ---- 화면 그리기 ----
 const $ = id => document.getElementById(id);
@@ -129,10 +135,11 @@ function cardHTML(it) {
 function render() {
   $("examples").style.display = words.length ? "none" : "flex";
   $("chips").innerHTML = words.map((w, i) =>
-    `<button class="chip ${w.on ? "" : "off"}" data-i="${i}" aria-pressed="${w.on}">${esc(w.raw)}<span class="x">✕</span></button>`).join("");
+    `<button class="chip ${w.on ? "" : "off"} ${w.known ? "" : "unknown"}" data-i="${i}" aria-pressed="${w.on}">${esc(w.raw)}<span class="x">✕</span></button>`).join("");
 
   const active = words.filter(w => w.on);
   const results = active.length ? matchAll(active.map(w => w.key)) : [];
+  const unknownOn = active.filter(w => !w.known);   // 켜져 있지만 어떤 배경에도 없는 단어
 
   // 결과 개수: 지금 켜진 단어가 "모두" 들어간 배경만 센다.
   if (!words.length) {
@@ -146,8 +153,14 @@ function render() {
       : `${label} 배경 <b>${results.length}개</b>`;
   }
 
-  // 한 단어씩 빼 보면 몇 개가 나오는지 미리 보여 준다. 누르면 그 단어가 꺼진다.
-  if (active.length >= 2) {
+  // 어떤 배경에도 없는 단어가 켜져 있으면, 그 단어를 빼기 전에는 결과가 항상 0개다.
+  // 그래서 "빼면" 미리보기 대신 이 단어들을 따로 알려 주고 한 번에 뺄 수 있게 한다.
+  if (unknownOn.length) {
+    const list = unknownOn.map(w => `‘${esc(w.raw)}’`).join(", ");
+    $("tries").innerHTML = `<div class="hint">${list}: 이 단어는 찾을 수 없어요. 어떤 배경에도 없는 단어예요.</div>
+      <button class="try" data-drop-unknown>찾을 수 없는 단어 ${unknownOn.length}개 한 번에 빼기</button>`;
+  } else if (active.length >= 2) {
+    // 한 단어씩 빼 보면 몇 개가 나오는지 미리 보여 준다. 누르면 그 단어가 꺼진다.
     $("tries").innerHTML = words.map((w, i) => {
       if (!w.on) return "";
       const rest = active.filter(x => x !== w).map(x => x.key);
@@ -161,7 +174,9 @@ function render() {
   if (!words.length) {
     $("grid").innerHTML = `<div class="empty" style="grid-column:1/-1">원하는 분위기를 단어 몇 개로 적어 보세요.<br>결과가 마음에 안 들면 단어를 하나씩 빼 볼 수 있어요.</div>`;
   } else if (active.length && !results.length) {
-    $("grid").innerHTML = active.length >= 2
+    $("grid").innerHTML = unknownOn.length
+      ? `<div class="empty" style="grid-column:1/-1">찾을 수 없는 단어가 들어 있어서 결과가 없어요.<br>위 버튼으로 그 단어를 빼 보세요.</div>`
+      : active.length >= 2
       ? `<div class="empty" style="grid-column:1/-1">이 단어를 모두 가진 배경은 아직 없어요.<br>위에서 빼 볼 단어를 하나 골라 보세요.</div>`
       : `<div class="empty" style="grid-column:1/-1">이 단어로 찾은 배경이 없어요.<br>다른 단어로 바꿔 보세요.</div>`;
   } else {
@@ -174,6 +189,7 @@ $("f").addEventListener("submit", e => { e.preventDefault(); $("q").blur(); sear
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-i]");
   if (b && !b.disabled) toggle(+b.dataset.i);
+  if (e.target.closest("[data-drop-unknown]")) dropUnknown();
   const ex = e.target.closest(".ex");
   if (ex) { $("q").value = ex.textContent; search(ex.textContent); }
 });
