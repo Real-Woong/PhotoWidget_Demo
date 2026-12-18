@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>배경화면 검색 - 단어 빼 보기 프로토타입</title>
+<style>
+  :root { --bg:#151517; --panel:#232326; --line:#36363a; --text:#f2f2f4; --sub:#9a9aa2; --accent:#ff6b6b; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font-family:-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+         padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+         max-width: 480px; margin: 0 auto; }   /* PC에서 열어도 휴대폰 폭으로 보이게 */
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 16px 8px; }
+  h1 { font-size:15px; font-weight:600; margin:0 0 10px; color:var(--sub); }
+  form { display:flex; gap:8px; }
+  input { flex:1; font-size:16px; padding:11px 14px; border-radius:22px; border:1px solid var(--line);
+          background:var(--panel); color:var(--text); outline:none; }
+  button { font:inherit; cursor:pointer; }
+  .go { border:0; border-radius:22px; padding:0 16px; background:var(--accent); color:#fff; font-weight:600; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .chip { border:1px solid var(--accent); background:rgba(255,107,107,.15); color:var(--text);
+          border-radius:16px; padding:6px 12px; font-size:14px; }
+  .chip .x { margin-left:6px; color:var(--sub); }
+  .chip.off { border-color:var(--line); background:transparent; color:var(--sub); text-decoration:line-through; }
+  .chip.off .x { display:none; }
+  .status { margin:12px 0 0; font-size:14px; line-height:1.5; }
+  .status b { color:var(--accent); }
+  .tries { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  .try { border:1px dashed var(--line); background:var(--panel); color:var(--text); border-radius:12px;
+         padding:8px 12px; font-size:13px; text-align:left; }
+  .try .n { color:var(--accent); font-weight:700; }
+  .try[disabled] { opacity:.4; }
+  .hint { color:var(--sub); font-size:13px; margin-top:8px; }
+  .examples { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+  .ex { border:1px solid var(--line); background:transparent; color:var(--text); border-radius:16px; padding:6px 12px; font-size:13px; }
+  main { padding:4px 16px 40px; }
+  .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px; }
+  .card { margin:0; }
+  .wp { position:relative; aspect-ratio: 9 / 16; border-radius:14px; overflow:hidden;
+        display:flex; align-items:center; justify-content:center; font-size:38px; }
+  .wp .clock { position:absolute; top:10%; width:100%; text-align:center; font-size:20px; font-weight:700; color:rgba(255,255,255,.9); }
+  .card figcaption { font-size:12px; margin-top:5px; color:var(--sub); }
+  .empty { text-align:center; color:var(--sub); padding:40px 10px; font-size:14px; line-height:1.6; }
+  /* 스타일별 표현 */
+  .s-빈티지 { filter: sepia(.55) saturate(.8) contrast(.95); }
+  .s-빈티지::after { content:""; position:absolute; inset:6px; border:2px double rgba(255,255,255,.55); border-radius:9px;
+                    background: repeating-radial-gradient(circle at 30% 30%, rgba(0,0,0,.06) 0 1px, transparent 1px 3px); }
+  .s-빈티지 .clock { font-family: "Times New Roman", serif; }
+  .s-미니멀 { font-size:24px; }
+  .s-Y2K { box-shadow: inset 0 0 0 2px rgba(255,255,255,.7); }
+  .s-Y2K::before { content:""; position:absolute; inset:0; background:linear-gradient(120deg, transparent 30%, rgba(255,255,255,.45) 45%, transparent 60%); }
+  .s-감성 { filter: blur(.2px) saturate(.9); }
+  .s-감성::after { content:""; position:absolute; inset:0; background:radial-gradient(circle at 70% 20%, rgba(255,255,255,.45), transparent 55%); }
+</style>
+</head>
+<body>
+<header>
+  <h1>배경화면 검색 · 단어 빼 보기</h1>
+  <form id="f">
+    <input id="q" type="search" placeholder="예: 보라색 빈티지 고양이" autocomplete="off" enterkeyhint="search">
+    <button class="go" type="submit">검색</button>
+  </form>
+  <div id="examples" class="examples"></div>
+  <div id="chips" class="chips"></div>
+  <div id="status" class="status"></div>
+  <div id="tries" class="tries"></div>
+</header>
+<main>
+  <div id="grid" class="grid"></div>
+</main>
+
+<script>
+// ---- 예시 데이터 ----
+// 회사 데이터가 없어서 직접 만든 가짜 배경화면 목록이다. 그림은 CSS 색과 이모지로 그린다.
+// 색 · 스타일 · 주제 태그를 하나씩 붙였다.
+// "보라 + 빈티지 + 고양이"를 모두 가진 항목은 일부러 넣지 않았다 (시연용: 세 단어가 모두 맞는 결과 0개).
+const COLORS = {
+  보라:["#7b5cd6","#c3a8f0"], 분홍:["#f28bb0","#ffd3e1"], 파랑:["#3d6fd8","#a9c8ff"],
+  베이지:["#c9a979","#f3e6cf"], 검정:["#1c1c1f","#4a4a52"], 초록:["#3f9a6a","#bfe8c9"]
+};
+const EMOJI = { 고양이:"🐱", 곰:"🧸", 꽃:"🌷", 별:"⭐", 구름:"☁️" };
+const ITEMS = [
+  ["보라","빈티지","꽃"],["보라","빈티지","별"],["보라","빈티지","구름"],["보라","빈티지","곰"],
+  ["보라","미니멀","고양이"],["보라","감성","고양이"],["보라","Y2K","고양이"],
+  ["베이지","빈티지","고양이"],["분홍","빈티지","고양이"],["초록","빈티지","고양이"],["검정","빈티지","고양이"],
+  ["보라","미니멀","별"],["보라","Y2K","꽃"],["보라","감성","구름"],
+  ["분홍","Y2K","별"],["분홍","감성","꽃"],["분홍","미니멀","곰"],["분홍","빈티지","꽃"],
+  ["파랑","감성","구름"],["파랑","미니멀","별"],["파랑","Y2K","고양이"],["파랑","빈티지","구름"],
+  ["베이지","미니멀","곰"],["베이지","감성","꽃"],["베이지","빈티지","곰"],
+  ["검정","미니멀","별"],["검정","Y2K","고양이"],["검정","감성","구름"],
+  ["초록","미니멀","꽃"],["초록","감성","곰"],["초록","Y2K","별"],
+].map(([color, style, subject], i) => ({ id:i, color, style, subject, name:`${color} ${style} ${subject}` }));
+
+// ---- 검색어 다루기 ----
+const SYN = { 퍼플:"보라", 핑크:"분홍", 블루:"파랑", 블랙:"검정", 그린:"초록", 냥이:"고양이", 레트로:"빈티지", y2k:"Y2K" };
+function norm(w) {
+  w = w.trim().toLowerCase();
+  if (SYN[w]) return SYN[w];
+  if (w.length > 1 && w.endsWith("색")) w = w.slice(0, -1);   // 보라색 → 보라
+  return SYN[w] || w;
+}
+function hasWord(item, w) {
+  return [item.color, item.style, item.subject].some(t => t.toLowerCase() === w.toLowerCase());
+}
+function matchAll(words) { return ITEMS.filter(it => words.every(w => hasWord(it, w))); }
+
+// ---- 상태 ----
+let words = [];   // [{raw, key, on}]
+
+function search(text) {
+  const seen = new Set();
+  words = text.split(/\s+/).filter(Boolean).map(raw => ({ raw, key:norm(raw), on:true }))
+              .filter(w => !seen.has(w.key) && seen.add(w.key));
+  render();
+}
+function toggle(i) { words[i].on = !words[i].on; render(); }
+
+// ---- 화면 그리기 ----
+const $ = id => document.getElementById(id);
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+
+function cardHTML(it) {
+  const [a, b] = COLORS[it.color];
+  return `<figure class="card"><div class="wp s-${it.style}" style="background:linear-gradient(160deg, ${a}, ${b})">
+    <span class="clock">12:09</span>${EMOJI[it.subject]}</div><figcaption>${esc(it.name)}</figcaption></figure>`;
+}
+
+function render() {
+  $("examples").style.display = words.length ? "none" : "flex";
+  $("chips").innerHTML = words.map((w, i) =>
+    `<button class="chip ${w.on ? "" : "off"}" data-i="${i}" aria-pressed="${w.on}">${esc(w.raw)}<span class="x">✕</span></button>`).join("");
+
+  const active = words.filter(w => w.on);
+  const results = active.length ? matchAll(active.map(w => w.key)) : [];
+
+  // 결과 개수: 지금 켜진 단어가 "모두" 들어간 배경만 센다.
+  if (!words.length) {
+    $("status").innerHTML = "";
+  } else if (!active.length) {
+    $("status").innerHTML = `켜진 단어가 없어요. 위 단어를 눌러 다시 켜 보세요.`;
+  } else {
+    const label = active.map(w => `‘${esc(w.raw)}’`).join(" + ");
+    $("status").innerHTML = active.length >= 2
+      ? `${label} 모두 맞는 배경 <b>${results.length}개</b>`
+      : `${label} 배경 <b>${results.length}개</b>`;
+  }
+
+  // 한 단어씩 빼 보면 몇 개가 나오는지 미리 보여 준다. 누르면 그 단어가 꺼진다.
+  if (active.length >= 2) {
+    $("tries").innerHTML = words.map((w, i) => {
+      if (!w.on) return "";
+      const rest = active.filter(x => x !== w).map(x => x.key);
+      const n = matchAll(rest).length;
+      return `<button class="try" data-i="${i}" ${n ? "" : "disabled"}>‘${esc(w.raw)}’ 빼면 <span class="n">${n}개</span></button>`;
+    }).join("");
+  } else {
+    $("tries").innerHTML = words.some(w => !w.on) ? `<div class="hint">줄을 그은 단어를 누르면 다시 켜져요.</div>` : "";
+  }
+
+  if (!words.length) {
+    $("grid").innerHTML = `<div class="empty" style="grid-column:1/-1">원하는 분위기를 단어 몇 개로 적어 보세요.<br>결과가 마음에 안 들면 단어를 하나씩 빼 볼 수 있어요.</div>`;
+  } else if (active.length && !results.length) {
+    $("grid").innerHTML = active.length >= 2
+      ? `<div class="empty" style="grid-column:1/-1">이 단어를 모두 가진 배경은 아직 없어요.<br>위에서 빼 볼 단어를 하나 골라 보세요.</div>`
+      : `<div class="empty" style="grid-column:1/-1">이 단어로 찾은 배경이 없어요.<br>다른 단어로 바꿔 보세요.</div>`;
+  } else {
+    $("grid").innerHTML = results.map(cardHTML).join("");
+  }
+}
+
+// ---- 이벤트 ----
+$("f").addEventListener("submit", e => { e.preventDefault(); $("q").blur(); search($("q").value); });
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-i]");
+  if (b && !b.disabled) toggle(+b.dataset.i);
+  const ex = e.target.closest(".ex");
+  if (ex) { $("q").value = ex.textContent; search(ex.textContent); }
+});
+$("examples").innerHTML = ["보라색 빈티지 고양이", "분홍 감성 꽃", "파랑 Y2K"].map(t => `<button class="ex">${t}</button>`).join("");
+render();
+</script>
+</body>
+</html>
